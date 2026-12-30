@@ -35,6 +35,7 @@ def app():
             ("/browse", "files.browse"),
             ("/info", "info.info"),
             ("/api/download", "search_api.download"),
+            ("/creator", "upload.creator_page"),
             ("/upload", "upload.upload_page"),
         ],
     )
@@ -64,6 +65,17 @@ def _search(client, results, library_matches):
 
 
 class TestAcquisitionOnly:
+    def test_creator_between_clear_and_advanced(self, app, client):
+        app.jinja_env.globals["is_admin"] = lambda: True
+        body = _search(client, [], {})[0].data
+        assert (
+            body.index(b'id="clear-search"')
+            < body.index(b'href="/creator"')
+            < body.index(b'id="show-advanced"')
+        )
+        app.jinja_env.globals["is_admin"] = lambda: False
+        assert b'href="/creator"' not in _search(client, [], {})[0].data
+
     def test_page_renders_without_the_local_library_dropdown(self, client):
         response, _ = _search(client, [MISSING], {})
         body = response.data.decode()

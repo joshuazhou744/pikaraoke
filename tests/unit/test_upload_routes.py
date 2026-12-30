@@ -43,6 +43,16 @@ def _zip_bytes(entries):
 
 
 class TestUploadPage:
+    def test_creator_tab_defaults(self, client):
+        with patch("pikaraoke.routes.upload.get_site_name", return_value="PiKaraoke"):
+            creator = client.get("/creator").data
+            upload = client.get("/upload").data
+        for page in (creator, upload):
+            assert b'id="create-song"' in page and b'id="drop-zone"' in page
+            assert page.count(b'role="tab"') == 2
+        assert b'aria-labelledby="upload-tab" hidden' in creator
+        assert b'aria-labelledby="creator-tab" hidden' in upload
+
     def test_renders_for_admin(self, client):
         with patch("pikaraoke.routes.upload.get_site_name", return_value="PiKaraoke"):
             response = client.get("/upload")

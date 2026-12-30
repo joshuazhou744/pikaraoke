@@ -16,42 +16,9 @@
 		border-color: var(--bulma-link);
 		background-color: var(--bulma-scheme-main-ter);
 	}
-	#creator { padding: 1rem; }
-	#creator summary { cursor: pointer; font-weight: 600; }
-	#creator form { max-width: 36rem; margin-top: 1rem; }
-	#creator input { width: 100%; min-width: 0; font-size: 1rem; }
-	#creator input::file-selector-button {
-		padding: .65rem .85rem; margin-right: .5rem; border-radius: .5rem;
-		background: var(--bulma-scheme-main-ter); color: inherit;
-		border: 1px solid var(--bulma-border); cursor: pointer;
-	}
-	#creator-status { overflow-wrap: anywhere; }
 </style>
 <script>
 	$(function () {
-		const creator = document.getElementById("create-song");
-		creator.onsubmit = async function (event) {
-			event.preventDefault();
-			const status = document.getElementById("creator-status");
-			const files = new FormData(creator);
-			const fields = creator.querySelector("fieldset");
-			fields.disabled = true;
-			status.classList.remove("has-text-danger", "has-text-success");
-			status.textContent = "Rendering your video… Keep this page open.";
-			try {
-				const response = await fetch(creator.action, { method: "POST", body: files });
-				const result = await response.json();
-				if (!response.ok) throw new Error(result.error || "Could not create song.");
-				status.textContent = "Added to Songs: " + result.name;
-				status.classList.add("has-text-success");
-				creator.reset();
-			} catch (error) {
-				status.textContent = error.message;
-				status.classList.add("has-text-danger");
-			} finally {
-				fields.disabled = false;
-			}
-		};
 		const dropZone = document.getElementById("drop-zone");
 		const fileInput = document.getElementById("file-input");
 		const list = document.getElementById("upload-list");
@@ -204,36 +171,8 @@
 >
 {% endblock %}
 
-{% block header %}
-{# MSG: Subtitle under the Upload Files heading. #}
-<p class="subtitle is-6">{% trans %}Add karaoke files from this device{% endtrans %}</p>
-{% endblock %}
-
 {% block content %}
-<details id="creator" class="box mb-4">
-	<summary><i class="ph ph-music-notes mr-2"></i>{% trans %}Create karaoke song{% endtrans %}</summary>
-	<form id="create-song" action="{{ url_for('upload.create_song') }}" method="post" enctype="multipart/form-data">
-		<p class="mb-4">Make a black-background MP4 with synced lyrics. Audio stays as supplied, including vocals.</p>
-		<fieldset>
-			<div class="field">
-				<label class="label" for="creator-media">Audio or video</label>
-				<input id="creator-media" name="media" type="file" required accept=".mp3,.wav,.flac,.mp4,.mkv">
-				<p class="help">MP3, WAV, FLAC, MP4 or MKV</p>
-			</div>
-			<div class="field">
-				<label class="label" for="creator-lyrics">Timed lyrics</label>
-				<input id="creator-lyrics" name="lyrics" type="file" required accept=".lrc,.ass,.srt">
-				<p class="help">LRC, Enhanced LRC, ASS or SRT · UTF-8</p>
-			</div>
-			<div class="field">
-				<label class="label" for="creator-title">Song title (optional)</label>
-				<input id="creator-title" class="input" name="title" maxlength="150" placeholder="Defaults to media filename">
-			</div>
-			<button class="button is-primary" type="submit">Create and add to Songs</button>
-		</fieldset>
-		<p id="creator-status" role="status" class="mt-2"></p>
-	</form>
-</details>
+<p class="subtitle is-6">{% trans %}Add ready-to-play karaoke files to Songs{% endtrans %}</p>
 <div>
 	<div id="drop-zone" class="upload-drop mb-4">
 		<input type="file" id="file-input" class="is-hidden" multiple accept="{{ allowed_extensions | join(',') }}" />
@@ -241,8 +180,9 @@
 		{# MSG: Primary instruction in the drag-and-drop upload area. #}
 		<p class="mt-2">{% trans %}Drag files here, or click to choose{% endtrans %}</p>
 		{# MSG: Help text listing what can be uploaded. Drop each song with its companion file together. #}
-		<p class="is-size-7 has-text-grey">{% trans %}Video files, zipped CDG, or a song with its .cdg or .ass (drop them together){% endtrans %}</p>
+		<p class="is-size-7 has-text-grey">{% trans %}Choose a karaoke video, a zipped MP3 + CDG pair, or matching files together.{% endtrans %}</p>
 	</div>
+	<p class="mb-3">A .cdg file contains timed lyrics and graphics. Pair it with the matching audio, like <b>Song.mp3</b> and <b>Song.cdg</b>. A video can also have matching .ass subtitles.</p>
 	<ul id="upload-list"></ul>
 </div>
 {% endblock %}

@@ -106,7 +106,7 @@ uv tool upgrade pikaraoke
 
 ## Create karaoke song
 
-As admin, open **Add New → Upload files → Create karaoke song**.
+As admin, open **Add New → Creator**. Use **Upload files** for ready-made karaoke files or **Create song** to make a new MP4.
 Choose MP3, WAV, FLAC, MP4 or MKV and a UTF-8 lyrics file (up to 1 MB).
 Use LRC for lines, Enhanced LRC for words, ASS for styled lyrics or SRT for subtitles.
 

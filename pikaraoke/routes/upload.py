@@ -171,14 +171,15 @@ def _save_group(k, name: str, storages: list[FileStorage]) -> dict:
     return {"name": name, "ok": True}
 
 
+@upload_bp.route("/creator", methods=["GET"], endpoint="creator_page")
 @upload_bp.route("/upload", methods=["GET"])
 def upload_page():
-    """The drag-and-drop upload page."""
+    """Both entry points open Creator with the requested tab active."""
     return render_template(
-        "upload.html",
+        "creator.html",
         site_title=get_site_name(),
-        # MSG: Title of the page for uploading karaoke files from this device.
-        title=_("Upload Files"),
+        title=_("Creator"),
+        active="upload" if request.endpoint == "upload.upload_page" else "creator",
         allowed_extensions=sorted(ALLOWED_UPLOAD_EXTENSIONS),
     )
 
