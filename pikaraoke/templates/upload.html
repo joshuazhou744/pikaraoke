@@ -171,12 +171,8 @@
 >
 {% endblock %}
 
-{% block header %}
-{# MSG: Subtitle under the Upload Files heading. #}
-<p class="subtitle is-6">{% trans %}Add karaoke files from this device{% endtrans %}</p>
-{% endblock %}
-
 {% block content %}
+<p class="subtitle is-6">{% trans %}Add ready-to-play karaoke files to Songs{% endtrans %}</p>
 <div>
 	<div id="drop-zone" class="upload-drop mb-4">
 		<input type="file" id="file-input" class="is-hidden" multiple accept="{{ allowed_extensions | join(',') }}" />
@@ -184,8 +180,9 @@
 		{# MSG: Primary instruction in the drag-and-drop upload area. #}
 		<p class="mt-2">{% trans %}Drag files here, or click to choose{% endtrans %}</p>
 		{# MSG: Help text listing what can be uploaded. Drop each song with its companion file together. #}
-		<p class="is-size-7 has-text-grey">{% trans %}Video files, zipped CDG, or a song with its .cdg or .ass (drop them together){% endtrans %}</p>
+		<p class="is-size-7 has-text-grey">{% trans %}Choose a karaoke video, a zipped MP3 + CDG pair, or matching files together.{% endtrans %}</p>
 	</div>
+	<p class="mb-3">A .cdg file contains timed lyrics and graphics. Pair it with the matching audio, like <b>Song.mp3</b> and <b>Song.cdg</b>. A video can also have matching .ass subtitles.</p>
 	<ul id="upload-list"></ul>
 </div>
 {% endblock %}

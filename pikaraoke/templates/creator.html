@@ -1,0 +1,107 @@
+{% extends 'upload.html' %}
+{% block scripts %}
+{{ super() }}
+<style>
+	.creator-shell { max-width: 36rem; margin-inline: auto; }
+	.creator-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; }
+	.creator-tabs button { min-height: 46px; padding: .4rem; white-space: normal; height: auto; }
+	.creator-shell [hidden] { display: none; }
+	.creator-shell .box { overflow-wrap: anywhere; padding: clamp(.875rem, 4vw, 1.5rem); }
+	#creator fieldset { min-width: 0; }
+	#creator .field { margin-bottom: 1.25rem; }
+	#creator .help { font-size: .875rem; line-height: 1.5; }
+	#creator input { width: 100%; min-width: 0; font-size: 1rem; }
+	#creator input::file-selector-button {
+		padding: .65rem .85rem; margin-right: .5rem; border-radius: .5rem;
+		background: var(--bulma-scheme-main-ter); color: inherit;
+		border: 1px solid var(--bulma-border); cursor: pointer;
+	}
+	#creator-status { overflow-wrap: anywhere; }
+</style>
+<script>
+	$(function () {
+		const tabs = Array.from(document.querySelectorAll(".creator-tabs [role=tab]"));
+		function selectTab(selected) {
+			for (const tab of tabs) {
+				const active = tab === selected;
+				tab.setAttribute("aria-selected", String(active));
+				tab.classList.toggle("is-primary", active);
+				tab.tabIndex = active ? 0 : -1;
+				document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
+			}
+		}
+		for (const tab of tabs) {
+			tab.onclick = () => selectTab(tab);
+			tab.onkeydown = event => {
+				if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+				event.preventDefault();
+				const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[1] : tabs.find(t => t !== tab);
+				selectTab(next);
+				next.focus();
+			};
+		}
+		const creator = document.getElementById("create-song");
+		creator.onsubmit = async function (event) {
+			event.preventDefault();
+			const status = document.getElementById("creator-status");
+			const files = new FormData(creator);
+			const fields = creator.querySelector("fieldset");
+			fields.disabled = true;
+			status.classList.remove("has-text-danger", "has-text-success");
+			status.textContent = "Rendering your video… Keep this page open.";
+			try {
+				const response = await fetch(creator.action, { method: "POST", body: files });
+				const result = await response.json();
+				if (!response.ok) throw new Error(result.error || "Could not create song.");
+				status.textContent = "Added to Songs: " + result.name;
+				status.classList.add("has-text-success");
+				creator.reset();
+			} catch (error) {
+				status.textContent = error.message;
+				status.classList.add("has-text-danger");
+			} finally {
+				fields.disabled = false;
+			}
+		};
+	});
+</script>
+{% endblock %}
+
+{% block content %}
+<div class="creator-shell">
+	<div class="creator-tabs mb-4" role="tablist" aria-label="Creator">
+		{% for key, label in [('creator', _('Create song')), ('upload', _('Upload files'))] %}
+		<button type="button" id="{{ key }}-tab" role="tab" aria-controls="{{ key }}"
+			class="button{% if active == key %} is-primary{% endif %}"
+			aria-selected="{{ 'true' if active == key else 'false' }}" tabindex="{{ 0 if active == key else -1 }}">{{ label }}</button>
+		{% endfor %}
+	</div>
+<section id="creator" class="box" role="tabpanel" aria-labelledby="creator-tab"{% if active != 'creator' %} hidden{% endif %}>
+	<form id="create-song" action="{{ url_for('upload.create_song') }}" method="post" enctype="multipart/form-data">
+		<p class="mb-4">Make a song, upload audio and timed lyrics.</p>
+		<fieldset>
+			<div class="field">
+				<label class="label" for="creator-media">1. Choose your backing track</label>
+				<input id="creator-media" name="media" type="file" required accept=".mp3,.wav,.flac,.mp4,.mkv">
+				<p class="help">MP3, WAV, FLAC, MP4 or MKV. Use an instrumental if you want no vocals. Videos contribute audio only.</p>
+			</div>
+			<div class="field">
+				<label class="label" for="creator-lyrics">2. Add timed lyrics</label>
+				<input id="creator-lyrics" name="lyrics" type="file" required accept=".lrc,.ass,.srt">
+				<p class="help">LRC alternates two lines with a smooth highlight. Use Enhanced LRC for word timing. ASS and SRT keep their original cues. UTF-8, 1 MB max.</p>
+			</div>
+			<div class="field">
+				<label class="label" for="creator-title">3. Name your song (optional)</label>
+				<input id="creator-title" class="input" name="title" maxlength="150" placeholder="Defaults to media filename">
+			</div>
+			<button class="button is-primary is-fullwidth mt-4" type="submit">Create and add to Songs</button>
+			<p class="help">Only the finished MP4 is saved to Songs. Temporary uploads are removed automatically.</p>
+		</fieldset>
+		<p id="creator-status" role="status" class="mt-2"></p>
+	</form>
+</section>
+<section id="upload" class="box" role="tabpanel" aria-labelledby="upload-tab"{% if active != 'upload' %} hidden{% endif %}>
+	{{ super() }}
+</section>
+</div>
+{% endblock %}

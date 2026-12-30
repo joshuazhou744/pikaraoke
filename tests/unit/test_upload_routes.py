@@ -43,6 +43,16 @@ def _zip_bytes(entries):
 
 
 class TestUploadPage:
+    def test_creator_tab_defaults(self, client):
+        with patch("pikaraoke.routes.upload.get_site_name", return_value="PiKaraoke"):
+            creator = client.get("/creator").data
+            upload = client.get("/upload").data
+        for page in (creator, upload):
+            assert b'id="create-song"' in page and b'id="drop-zone"' in page
+            assert page.count(b'role="tab"') == 2
+        assert b'aria-labelledby="upload-tab" hidden' in creator
+        assert b'aria-labelledby="creator-tab" hidden' in upload
+
     def test_renders_for_admin(self, client):
         with patch("pikaraoke.routes.upload.get_site_name", return_value="PiKaraoke"):
             response = client.get("/upload")
@@ -248,3 +258,48 @@ class TestAdminGate:
             .post("/api/upload", data={}, content_type="multipart/form-data")
         )
         assert response.status_code == 403
+
+
+def _create(client, k):
+    with patch("pikaraoke.routes.upload.get_karaoke_instance", return_value=k):
+        return client.post(
+            "/api/upload/create",
+            data={
+                "media": (io.BytesIO(b"source audio"), "Example.wav"),
+                "lyrics": (io.BytesIO(b"[00:00.00]Test"), "Words.lrc"),
+            },
+        )
+
+
+@pytest.mark.parametrize("failure", [None, "render", "quota"])
+def test_create_cleanup(client, tmp_path, monkeypatch, failure):
+    k = _instance(tmp_path)
+    original = tmp_path / "Example.mp4"
+    original.write_bytes(b"existing")
+
+    def fake_render(directory, media, lyrics, data):
+        assert media == ".wav" and lyrics == ".lrc"
+        assert (directory / "source").read_bytes() == b"source audio"
+        (directory / "lyrics.ass").write_bytes(data)
+        output = directory / "output.mp4"
+        output.write_bytes(b"finished")
+        if failure == "render":
+            raise ValueError("Bad audio")
+        return output
+
+    monkeypatch.setattr("pikaraoke.routes.upload.render", fake_render)
+    if failure == "quota":
+        k.download_cache.reserve.side_effect = CacheFull("Full")
+    response = _create(client, k)
+    assert original.read_bytes() == b"existing"
+    if failure:
+        assert response.status_code == (507 if failure == "quota" else 400)
+        assert list(tmp_path.iterdir()) == [original]
+        k.song_manager.register_song.assert_not_called()
+    else:
+        assert response.status_code == 201
+        target = tmp_path / "Example (2).mp4"
+        assert set(tmp_path.iterdir()) == {original, target}
+        assert target.read_bytes() == b"finished"
+        k.song_manager.register_song.assert_called_once_with(str(target))
+        k.socketio.emit.assert_called_once()
