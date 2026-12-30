@@ -24,6 +24,7 @@ Love PiKaraoke? This project is independently maintained and free for everyone t
 - [Quick Install](#quick-install)
 - [Manual Installation](#manual-installation-advanced-users)
 - [Usage](#usage)
+- [Playlists](#playlists)
 - [Docker](#docker-instructions)
 - [Screenshots](#screenshots)
 - [Contributing](#contributing)
@@ -102,6 +103,18 @@ To upgrade to the latest version of pikaraoke, run:
 ```sh
 uv tool upgrade pikaraoke
 ```
+
+## Playlists
+
+1. Open **Playlists**, sign in with a password-protected singer profile and create a personal playlist.
+2. Add songs from the library or YouTube search. New videos download immediately without entering the playback queue.
+3. Queue individual songs or the whole list. Only ready songs play. Use **Download** to retry a failed or evicted song.
+
+Only the owner can access a playlist. Downloaded files are shared across the room.
+Uploads and completed YouTube downloads must fit within a 30 GB library budget. The least recently played
+app-managed downloads go first. New downloads count as recently used. Queued, playing,
+modified and pre-existing files are protected. If there is no safe space, the download fails.
+Allow extra disk space for temporary downloads and merging.
 
 ## Docker instructions
 

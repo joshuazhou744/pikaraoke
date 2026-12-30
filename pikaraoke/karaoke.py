@@ -16,6 +16,7 @@ from qrcode.image.pure import PyPNGImage
 from pikaraoke.lib import db_backup
 from pikaraoke.lib.alert_manager import Alert, AlertManager, socket_payload
 from pikaraoke.lib.backup_manager import BackupManager
+from pikaraoke.lib.download_cache import DownloadCache
 from pikaraoke.lib.download_manager import DownloadManager
 from pikaraoke.lib.duration_populator import DurationPopulator
 from pikaraoke.lib.events import EventSystem
@@ -90,6 +91,7 @@ class Karaoke:
 
     qr_code_path: str | None = None
     base_path: str = os.path.dirname(__file__)
+    _countdown: int = 0
     loop_interval: int = 500  # in milliseconds
     default_logo_path: str = os.path.join(base_path, "static", "images", "logo.png")
     default_bg_music_path: str = os.path.join(base_path, "static", "music")
@@ -379,7 +381,12 @@ class Karaoke:
         )
 
         # Initialize and start download manager
+        self.download_cache = DownloadCache(
+            self.db, self.song_manager, self.is_song_in_use, self._playback_lock
+        )
+        self._relay_to_browser("playlists_changed")
         self.download_manager = DownloadManager(
+            cache=self.download_cache,
             events=self.events,
             preferences=self.preferences,
             song_manager=self.song_manager,
@@ -1011,6 +1018,24 @@ class Karaoke:
         """Handle one iteration of the main run loop with a sleep interval."""
         time.sleep(self.loop_interval / 1000)
 
+    def _wait_for_next_song(self, seconds: int) -> None:
+        """Publish whole seconds from the same loop that delays autoplay."""
+        try:
+            for remaining in range(seconds * 1000, 0, -self.loop_interval):
+                if not self.queue_manager.queue:
+                    break
+                tick = (remaining + 999) // 1000
+                if tick != self._countdown:
+                    self._countdown = tick
+                    if self.socketio:
+                        self.socketio.emit("song_countdown", tick, namespace="/")
+                self.handle_run_loop()
+        finally:
+            if self._countdown:
+                self._countdown = 0
+                if self.socketio:
+                    self.socketio.emit("song_countdown", 0, namespace="/")
+
     def reset_now_playing(self) -> None:
         """Reset all now playing state to defaults."""
         self.playback_controller.reset_now_playing()
@@ -1035,6 +1060,7 @@ class Karaoke:
 
         return {
             **playback_state,
+            "song_countdown": self._countdown if next_song else 0,
             "up_next": next_song["title"] if next_song else None,
             "next_user": next_song["user"] if next_song else None,
             # Drive the waiting-song panel: the control box when autoplay is off,
@@ -1171,10 +1197,7 @@ class Karaoke:
                     # Splash delay between songs, skipped for the human-driven manual wait
                     if autoplay:
                         splash_delay = self.preferences.get_or_default("splash_delay")
-                        i = 0
-                        while i < (splash_delay * 1000):
-                            self.handle_run_loop()
-                            i += self.loop_interval
+                        self._wait_for_next_song(splash_delay)
 
                     # Pop song before playback to avoid UI flicker. Released
                     # before play_file, which sleeps for seconds while transcoding.
@@ -1195,6 +1218,7 @@ class Karaoke:
                     # always lands before the song_ended that completes it.
                     if result.success:
                         song_id, youtube_id = self.db.get_song_identity(song["file"])
+                        self.download_cache.played(song_id)
                         self.play_history.record_play(
                             song_id,
                             youtube_id,

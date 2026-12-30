@@ -503,7 +503,10 @@
                         : t.loggedIn.replace('{name}', res.name);
                     window.showNotification(msg, 'is-success');
                     if (langChanged) { applyLanguage(res.name); return; }
-                    if (changed && window.spaNavigation) { window.spaNavigation.rerender(); }
+                    // Claiming the current name also unlocks the playlists view.
+                    if ((changed || document.getElementById("playlist-page")) && window.spaNavigation) {
+                        window.spaNavigation.rerender();
+                    }
                 } else if (joining) {
                     // Name cookie first, so the reload's get_locale finds the saved language.
                     const changed = window.setIdentity(res.name);
@@ -614,6 +617,7 @@
         $(document).on('click', '.confirm-delete-file', function(e) {
             e.preventDefault();
             var href = this.href;
+            $(this).closest('#song-options-modal').removeClass('is-active');
             var t = window.translations || {};
             window.confirmAction({
                 title: t.deleteSongTitle,

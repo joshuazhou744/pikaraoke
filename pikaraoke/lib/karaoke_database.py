@@ -3,11 +3,31 @@
 import os
 import sqlite3
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from pikaraoke.lib.get_platform import get_data_directory
 
 # Bump when the schema changes and add a branch to _migrate().
-_SCHEMA_VERSION = 5
+_SCHEMA_VERSION = 7
+
+# A library file uses its row ID. A downloadable track keeps its video ID
+# independently of the file, so eviction never destroys a playlist entry.
+_PLAYLIST_ENTRIES = """
+CREATE TABLE IF NOT EXISTS playlist_songs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    song_id INTEGER REFERENCES songs(id) ON DELETE CASCADE,
+    youtube_id TEXT,
+    label TEXT,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    added_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((song_id IS NULL) != (youtube_id IS NULL)),
+    UNIQUE(playlist_id, song_id),
+    UNIQUE(playlist_id, youtube_id),
+    UNIQUE(playlist_id, position)
+);
+"""
 
 _SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -191,6 +211,26 @@ CREATE TABLE IF NOT EXISTS singer_preferences (
     PRIMARY KEY (singer_id, key),
     FOREIGN KEY (singer_id) REFERENCES singers(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL
+      REFERENCES singers(id) ON DELETE CASCADE,
+    name TEXT NOT NULL COLLATE NOCASE,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+    CHECK(length(trim(name)) BETWEEN 1 AND 100),
+    UNIQUE(owner_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS download_cache (
+    song_id INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL,
+    last_used INTEGER NOT NULL
+);
+""" + _PLAYLIST_ENTRIES + """
+CREATE INDEX IF NOT EXISTS idx_playlist_songs_song ON playlist_songs(song_id);
 """
 
 
@@ -317,6 +357,20 @@ class KaraokeDatabase:
                     "UPDATE songs SET duration = NULL WHERE typeof(duration) = 'integer' "
                     "AND (file_path LIKE '%.zip' OR file_path LIKE '%.mp3')"
                 )
+
+            if from_version < 7 and self._table_exists("playlist_songs"):
+                # SQLite does not begin a transaction automatically for DDL.
+                if not self._conn.in_transaction:
+                    self._conn.execute("BEGIN")
+                self._conn.execute("DROP TABLE IF EXISTS playlist_members")
+                self._conn.execute("ALTER TABLE playlist_songs RENAME TO old_entries")
+                self._conn.execute(_PLAYLIST_ENTRIES)
+                self._conn.execute("""
+                    INSERT INTO playlist_songs(playlist_id,song_id,position,added_at)
+                    SELECT playlist_id,song_id,position,added_at FROM old_entries
+                """)
+                self._conn.execute("DROP TABLE old_entries")
+                self._conn.execute("PRAGMA user_version = 7")
 
     def _table_exists(self, name: str) -> bool:
         row = self._conn.execute(
@@ -523,6 +577,17 @@ class KaraokeDatabase:
     # The single connection is shared by every thread and is only safe under
     # self._lock, so managers owning tables outside the song library run their
     # SQL through these rather than reaching for self._conn.
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """Hold the shared lock through a read-modify-write operation.
+
+        Use only the yielded connection inside this block. Public helpers
+        acquire the same non-reentrant lock.
+        """
+        with self._lock, self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            yield self._conn
 
     def query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         """Run a read query and return all rows."""

@@ -27,6 +27,8 @@ DURABLE_TABLES: tuple[str, ...] = (
     "plays",
     "singer_songs",
     "singer_preferences",
+    "playlists",
+    "playlist_songs",
 )
 
 
@@ -72,6 +74,8 @@ def validate_dump(dump: Any) -> None:
     if "songs" not in tables:
         raise InvalidBackupError("Not a PiKaraoke backup.")
     unknown = set(tables) - set(DURABLE_TABLES)
+    if dump.get("schema_version") == 6:
+        unknown.discard("playlist_members")
     if unknown:
         raise InvalidBackupError(f"Backup names unknown tables: {', '.join(sorted(unknown))}")
 
@@ -91,7 +95,10 @@ def restore_dump(db: KaraokeDatabase, dump: dict[str, Any]) -> None:
             f"version of PiKaraoke supports (version {db.schema_version}). "
             "Upgrade PiKaraoke, then restore."
         )
-    db.replace_tables(dump.get("tables", {}))
+    tables = dict(dump["tables"])
+    if version == 6:
+        tables.pop("playlist_members", None)
+    db.replace_tables(tables)
 
 
 def dump_fingerprint(dump: dict[str, Any]) -> str:
