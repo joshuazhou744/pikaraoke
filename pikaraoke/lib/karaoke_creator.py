@@ -36,12 +36,16 @@ def _stamp(t):
     return f"{t // 360000}:{t // 6000 % 60:02}:{t // 100 % 60:02}.{t % 100:02}"
 
 
-def _words(text, start, end):
+def _literal(text):
     # LRC text is literal. Keep it out of the ASS override language.
-    text = text.translate(str.maketrans({"\\": "＼", "{": "｛", "}": "｝"}))
+    return text.translate(str.maketrans({"\\": "＼", "{": "｛", "}": "｝"}))
+
+
+def _words(text, start, end):
+    text = _literal(text)
     tags = list(WORD.finditer(text))
     if not tags:
-        return text
+        return rf"{{\kf{end - start}}}" + text
     result = []
     pos = 0
     previous = start
@@ -50,14 +54,20 @@ def _words(text, start, end):
         if not previous <= current <= end:
             raise ValueError("Word times must increase within each lyric line.")
         if current > previous or tag.start() > pos:
-            result.append(rf"{{\k{current - previous}}}" + text[pos : tag.start()])
+            result.append(rf"{{\kf{current - previous}}}" + text[pos : tag.start()])
         pos, previous = tag.end(), current
     if text[pos:]:
-        result.append(rf"{{\k{end - previous}}}" + text[pos:])
+        result.append(rf"{{\kf{end - previous}}}" + text[pos:])
     return "".join(result)
 
 
-def lrc_to_ass(text):
+def _event(start, end, row, line):
+    # Anchor wrapped lines away from the centre so neither row covers the other.
+    anchor = r"{\an2\pos(640,346)}" if row == 0 else r"{\an8\pos(640,374)}"
+    return f"Dialogue: 0,{_stamp(start)},{_stamp(end)},Default,,0,0,0,,{anchor}{line}"
+
+
+def lrc_to_ass(text, duration=None):
     """Convert line and enhanced word timestamps to centiseconds."""
     offset = re.search(r"(?i)\[offset:\s*([+-]?\d{1,9})\s*\]", text)
     shift = round(int(offset[1]) / 10) if offset else 0
@@ -76,7 +86,7 @@ def lrc_to_ass(text):
             raise ValueError("Too many timestamps.")
         cues.extend((t, words) for t in times)
     cues.sort(key=lambda row: row[0])
-    events = []
+    timed = []
     following = end = None
     for start, words in reversed(cues):
         if following != start:
@@ -85,15 +95,29 @@ def lrc_to_ass(text):
         if end is None:
             last = max((_time(m) for m in WORD.finditer(words)), default=start)
             end = max(start + 800, last + 100)
-        if not words or end <= shift:
+            if duration is not None:
+                end = max(start + 1, last, min(end, round(duration * 100) + shift))
+        if end > shift:
+            timed.append((start, end, words))
+
+    events = []
+    row = 0
+    preview = None
+    for start, end, words in reversed(timed):
+        if not words:
+            # A blank timestamp clears both rows during an instrumental break.
+            preview = None
             continue
-        line = _words(words, start, end)
-        events.append(
-            f"Dialogue: 0,{_stamp(max(0, start - shift))},{_stamp(end - shift)},Default,,0,0,0,,{line}"
-        )
+        visible = max(0, start - shift)
+        if preview is not None and preview < visible:
+            plain = _literal(WORD.sub("", words))
+            events.append(_event(preview, visible, row, r"{\1c&HFFFFFF&}" + plain))
+        events.append(_event(visible, end - shift, row, _words(words, start, end)))
+        preview = visible
+        row = 1 - row
     if not events:
         raise ValueError("No timed lyrics found. Use [00:01.00] before each line.")
-    return HEADER + "\n".join(reversed(events)) + "\n"
+    return HEADER + "\n".join(events) + "\n"
 
 
 def render(directory: Path, media_ext: str, lyrics_ext: str, data: bytes) -> Path:
@@ -106,19 +130,8 @@ def render(directory: Path, media_ext: str, lyrics_ext: str, data: bytes) -> Pat
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise ValueError("Save your lyrics as UTF-8.") from exc
-    if lyrics_ext == ".lrc":
-        text = lrc_to_ass(text)
-        lyrics_ext = ".ass"
-    elif lyrics_ext == ".ass" and not re.search(r"(?im)^Dialogue:", text):
-        raise ValueError("ASS lyrics need dialogue lines.")
-    elif lyrics_ext == ".srt" and not re.search(r"\d\d:\d\d:\d\d[,.]\d+\s*-->", text):
-        raise ValueError("No timed SRT subtitles found.")
-    (directory / ("lyrics" + lyrics_ext)).write_text(text, encoding="utf-8")
-    effect = (
-        "ass=lyrics.ass"
-        if lyrics_ext == ".ass"
-        else ("subtitles=lyrics.srt:force_style='Alignment=5,FontSize=24,Outline=1,Shadow=0'")
-    )
+    if not text.strip():
+        raise ValueError("The lyrics file is empty.")
     encoder = "ffmpeg"
     if sys.platform == "darwin":
         from imageio_ffmpeg import get_ffmpeg_exe
@@ -157,6 +170,19 @@ def render(directory: Path, media_ext: str, lyrics_ext: str, data: bytes) -> Pat
     )
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("Could not determine audio length.")
+    if lyrics_ext == ".lrc":
+        text = lrc_to_ass(text, duration)
+        lyrics_ext = ".ass"
+    elif lyrics_ext == ".ass" and not re.search(r"(?im)^Dialogue:", text):
+        raise ValueError("ASS lyrics need dialogue lines.")
+    elif lyrics_ext == ".srt" and not re.search(r"\d\d:\d\d:\d\d[,.]\d+\s*-->", text):
+        raise ValueError("No timed SRT subtitles found.")
+    (directory / ("lyrics" + lyrics_ext)).write_text(text, encoding="utf-8")
+    effect = (
+        "ass=lyrics.ass"
+        if lyrics_ext == ".ass"
+        else ("subtitles=lyrics.srt:force_style='Alignment=5,FontSize=24,Outline=1,Shadow=0'")
+    )
     cmd = [
         encoder,
         "-nostdin",
@@ -171,7 +197,7 @@ def render(directory: Path, media_ext: str, lyrics_ext: str, data: bytes) -> Pat
         "-f",
         "lavfi",
         "-i",
-        "color=black:s=1280x720:r=24",
+        "color=black:s=1280x720:r=30",
         "-map",
         "1:v:0",
         "-map",
