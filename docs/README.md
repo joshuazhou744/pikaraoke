@@ -104,6 +104,21 @@ To upgrade to the latest version of pikaraoke, run:
 uv tool upgrade pikaraoke
 ```
 
+## Create karaoke song
+
+As admin, open **Add New → Upload files → Create karaoke song**.
+Choose MP3, WAV, FLAC, MP4 or MKV and a UTF-8 lyrics file (up to 1 MB).
+Use LRC for lines, Enhanced LRC for words, ASS for styled lyrics or SRT for subtitles.
+
+Keep the page open while rendering. The first audio track, including any vocals, plays
+over black with the lyrics burned in. Only the finished 720p MP4 stays in **Songs**.
+Temporary copies are removed after success or failure. Originals on your device are untouched.
+Allow extra space for the source and output while rendering. The finished song counts
+toward the 30 GB budget and is protected like a manual upload.
+
+Requires FFprobe and FFmpeg with libass and libx264. On macOS, run **uv sync** for the
+bundled renderer. FFprobe still needs to be on your PATH.
+
 ## Playlists
 
 1. Open **Playlists**, sign in with a password-protected singer profile and create a personal playlist.

@@ -3,6 +3,9 @@
 import logging
 import os
 import zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
 
 import flask_babel
 from flask import jsonify, render_template, request
@@ -11,6 +14,7 @@ from werkzeug.datastructures import FileStorage
 
 from pikaraoke.lib.current_app import get_karaoke_instance, get_site_name
 from pikaraoke.lib.download_cache import CacheFull
+from pikaraoke.lib.karaoke_creator import render
 from pikaraoke.lib.metadata_parser import sanitize_filename
 
 _ = flask_babel.gettext
@@ -163,10 +167,7 @@ def _save_group(k, name: str, storages: list[FileStorage]) -> dict:
         # MSG: Error shown when an uploaded file could not be written to disk.
         return {"name": name, "ok": False, "error": _("Could not save file")}
 
-    k.song_manager.register_song(target)
-    # Null id: a local file has no YouTube provenance. Browsers refresh as on a download.
-    if k.socketio:
-        k.socketio.emit("song_downloaded", {"youtube_id": None, "path": target}, namespace="/")
+    _register(k, target)
     return {"name": name, "ok": True}
 
 
@@ -206,3 +207,50 @@ def upload():
 
     results = [_save_group(k, groups[stem][0].filename or "", groups[stem]) for stem in order]
     return jsonify({"results": results})
+
+
+def _register(k, target):
+    k.song_manager.register_song(target)
+    # Null id: a local file has no YouTube provenance. Browsers refresh as on a download.
+    if k.socketio:
+        k.socketio.emit("song_downloaded", {"youtube_id": None, "path": target}, namespace="/")
+
+
+_render_lock = Lock()
+
+
+@upload_bp.route("/api/upload/create", methods=["POST"])
+def create_song():
+    """Render one song at a time and publish only complete videos."""
+    k = get_karaoke_instance()
+    media = request.files.get("media")
+    lyrics = request.files.get("lyrics")
+    if not media or not lyrics:
+        return jsonify(error="Choose both a media file and timed lyrics."), 400
+    stem = sanitize_filename(request.form.get("title", "").strip() or Path(media.filename).stem)
+    if not stem or stem.startswith(".") or len(stem.encode()) > 220:
+        return jsonify(error="Choose a shorter, visible song title."), 400
+    if not _render_lock.acquire(blocking=False):
+        return jsonify(error="Another song is rendering. Please try again shortly."), 409
+    try:
+        with TemporaryDirectory(dir=k.download_path, prefix=".pika-stage-") as folder:
+            directory = Path(folder)
+            media.save(directory / "source")
+            data = lyrics.read(1024**2 + 1)
+            media.close()
+            lyrics.close()
+            video = render(directory, _ext_of(media), _ext_of(lyrics), data)
+            with k.download_cache.reserve(video.stat().st_size):
+                target = _unique_target(k.download_path, stem, ".mp4", {".mp4", ".ass"})
+                os.link(video, target)
+        _register(k, target)
+        return jsonify(name=os.path.basename(target)), 201
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except CacheFull as exc:
+        return jsonify(error=str(exc)), 507
+    except OSError:
+        logging.exception("Could not create karaoke video")
+        return jsonify(error="Check FFmpeg installation and available disk space."), 500
+    finally:
+        _render_lock.release()
